@@ -46,10 +46,8 @@ mod tests;
 - Write API documentation for callers: explain what the operation does, what it
   returns, and how it changes observable state.
 - Do not repeat guarantees inherent in the type's normal operation in every
-  method's documentation. For example, storage-management methods do not need
-  boilerplate about preserving data, its length, or previously split results, or
-  vague statements such as "may move data." Focus on the operation's purpose,
-  meaningful choices, and exceptions or failure effects callers need to know.
+  method's documentation. Focus on the operation's purpose, meaningful choices,
+  and exceptions or failure effects callers need to know.
 - Use the documentation of analogous standard library or established library
   APIs as a model. Describe this project's actual behavior; do not copy
   guarantees that do not apply.
@@ -60,18 +58,13 @@ mod tests;
   state directly.
 - Do not expose implementation details in public documentation unless they are
   necessary to use the API correctly. Internal fields, pointer manipulation,
-  reference counting, initialization optimizations, and allocation or
-  data-movement algorithms belong in ordinary code comments, not rustdoc.
-- Describe behavior directly instead of translating assignments or branch
-  conditions into prose. Avoid phrases such as "resets the position to zero" or
-  "if the requested amount exceeds the available-space accessor" when callers
-  only need to know that consumed bytes are discarded when making room. Linking
-  to a public accessor does not make such implementation narration appropriate.
-- Express relevant conditions in plain language, such as "if enough space is
-  already available." Preserve meaningful guarantees and failure effects,
-  including whether an unsuccessful operation can discard consumed bytes. Keep
-  exact bounds or formulas only when callers need them to use the API correctly
-  or safely.
+  and allocation or data-movement algorithms belong in ordinary code comments,
+  not rustdoc.
+- Describe observable behavior rather than internal assignments or branch
+  conditions.
+- Express relevant conditions in plain language. Preserve meaningful guarantees
+  and failure effects. Keep exact bounds or formulas only when callers need
+  them to use the API correctly or safely.
 - Document observable guarantees and necessary constraints, including relevant
   panic conditions, errors, ownership, borrowing, and safety requirements. Do
   not remove required `# Safety` documentation or omit facts callers need to use
@@ -95,26 +88,6 @@ mod tests;
   Provide `into_parts(self)` only when downstream code actually needs ownership
   of fields without cloning large values such as `String` or `Vec`, and no
   longer needs the original object.
-
-# Explicit Computational Costs
-
-- Make computation and resource costs explicit in API semantics and at call
-  sites. Allocation, copying, scanning, revalidation, encoding/decoding,
-  normalization, and other processing should be explicit operations rather than
-  hidden side effects of accessors, borrowing, or convenience conversions.
-  Document their costs; a borrow or ownership move must not silently become a
-  deep copy.
-- Explicit exception: **implicit allocation or copying in a wrapper conversion
-  is permitted when it comes from an existing underlying `Target: From<Source>`
-  implementation provided by `std` or the crate defining the involved types.**
-  Generic field/value-object wrappers may delegate component-wise to that
-  implementation, including supported conversions from `&[u8]` or `&str` into
-  owned byte or text storage such as `Vec<u8>`, `Box<[u8]>`, `String`, `Bytes`,
-  or `BytesMut`. The wrapper must not introduce additional copying or simulate a
-  missing underlying `From` implementation with `.to_vec()`, `.to_owned()`, or
-  cloning. The corresponding `Into` calls are also permitted. Document the
-  inherited copying costs and preserve the underlying implementation's lifetime
-  and validity requirements.
 
 # Performance Results
 

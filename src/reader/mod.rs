@@ -49,11 +49,13 @@ use self::staging::Staging;
 /// let mut reader = LeftoverReader::new(input);
 /// let view = reader.fill_view()?;
 /// assert_eq!(view.buffer(), b"abc");
+/// // Save this chunk before reading the next one.
 /// view.accumulate();
 ///
 /// let view = reader.fill_view()?;
 /// assert_eq!(view.leftover(), b"abc");
 /// assert_eq!(view.buffer(), b"def");
+/// // Take the saved prefix and two bytes from the current chunk.
 /// assert_eq!(view.take_view(2), b"abcde");
 /// assert_eq!(reader.fill_view()?.buffer(), b"f");
 /// # Ok::<(), std::io::Error>(())
@@ -69,43 +71,8 @@ use self::staging::Staging;
 ///     let mut reader = LeftoverReader::new(&mut input);
 ///     assert_eq!(reader.fill_view()?.take_view(2), b"ab");
 /// }
+/// // Dropping the adapter finishes consuming the bytes taken above.
 /// assert_eq!(input, b"cd");
-/// # Ok::<(), std::io::Error>(())
-/// ```
-///
-/// Read newline-delimited records into separate vectors, including a final
-/// record without a newline. Search each current chunk once; accumulate it
-/// when no delimiter is found. `take_owned` copies each record so it can be
-/// kept after reading the next one:
-///
-/// ```
-/// use std::io::BufReader;
-///
-/// use leftover::LeftoverReader;
-///
-/// let input = BufReader::with_capacity(3, b"one\n\nlast".as_slice());
-/// let mut reader = LeftoverReader::new(input);
-/// let mut records = Vec::new();
-///
-/// loop {
-///     let view = reader.fill_view()?;
-///     if view.buffer().is_empty() {
-///         if !view.leftover().is_empty() {
-///             records.push(view.take_owned(0));
-///         }
-///         break;
-///     }
-///     if let Some(end) = view.buffer().iter().position(|&byte| byte == b'\n') {
-///         records.push(view.take_owned(end + 1));
-///     } else {
-///         view.accumulate();
-///     }
-/// }
-///
-/// assert_eq!(records.len(), 3);
-/// assert_eq!(records[0], b"one\n");
-/// assert_eq!(records[1], b"\n");
-/// assert_eq!(records[2], b"last");
 /// # Ok::<(), std::io::Error>(())
 /// ```
 #[derive(Debug)]
