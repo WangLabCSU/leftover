@@ -35,7 +35,7 @@ checksum = "5d92fdfec803932e5764ea93c201cf7c6c2d8cff1871da44f64f5094c9c3ef8a"
 
 [[package]]
 name = "leftover"
-version = "0.0.1"
+version = "0.0.2"
 dependencies = [
  "bytes",
  "bytesreader",
