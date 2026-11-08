@@ -5,75 +5,24 @@
 [<img alt="docs.rs" src="https://img.shields.io/badge/docs.rs-leftover-66c2a5?style=for-the-badge&labelColor=555555&logo=docs.rs" height="20">](https://docs.rs/leftover)
 [<img alt="build status" src="https://img.shields.io/github/actions/workflow/status/WangLabCSU/leftover/ci.yml?branch=main&style=for-the-badge" height="20">](https://github.com/WangLabCSU/leftover/actions?query=branch%3Amain)
 
-`leftover` is a [`BufRead`](https://doc.rust-lang.org/std/io/trait.BufRead.html)
-adapter for parsing records that span buffer boundaries. It keeps a partial
-record available alongside the next input chunk. Your parser decides where a
-record ends; `LeftoverReader` carries its bytes between reads.
-
-## Usage
-
-Here, a newline marks the end of a record. The small buffer forces records to
-span reads; the final record has no newline. Each completed record is copied
-into its own `Vec<u8>` so it can be kept after reading the next one.
+`leftover` is a `BufRead` adapter for data that spans buffer boundaries.
+It lets your parser keep a partial record and finish it with bytes from later
+reads.
 
 ```rust
-use std::io::{self, BufReader};
+use std::io::BufReader;
 
 use leftover::LeftoverReader;
 
-fn main() -> io::Result<()> {
-    let input = BufReader::with_capacity(4, b"hello\nworld".as_slice());
-    let mut reader = LeftoverReader::new(input);
-    let mut records = Vec::new();
+let input = BufReader::with_capacity(3, b"abcdef".as_slice());
+let mut reader = LeftoverReader::new(input);
 
-    loop {
-        let view = reader.fill_view()?;
-        if view.buffer().is_empty() {
-            if !view.leftover().is_empty() {
-                records.push(view.take_owned(0));
-            }
-            break;
-        }
-
-        match view.buffer().iter().position(|&byte| byte == b'\n') {
-            Some(index) => records.push(view.take_owned(index + 1)),
-            None => view.accumulate(),
-        }
-    }
-
-    assert_eq!(records, [b"hello\n".to_vec(), b"world".to_vec()]);
-    Ok(())
-}
+reader.fill_view().unwrap().accumulate(); // Save "abc".
+let view = reader.fill_view().unwrap();
+assert_eq!(view.leftover(), b"abc");
+assert_eq!(view.buffer(), b"def");
+assert_eq!(view.take_view(2), b"abcde");
 ```
 
-## Working with a view
-
-`fill_view()` borrows two parts: `leftover()` contains bytes saved from earlier
-chunks, and `buffer()` contains the current chunk. Filling a view can read more
-input, but does not join or copy these two parts.
-
-| Operation         | Behavior and copying                                                                                |
-| ----------------- | --------------------------------------------------------------------------------------------------- |
-| `accumulate()`    | Copy the current chunk to the end of the leftover, allocating more space if needed.                 |
-| `slice(range)`    | Borrow a range across both parts as two slices, without copying.                                    |
-| `get(index)`      | Return one byte, counting from the start of the leftover.                                           |
-| `take_view(end)`  | Return one borrowed slice. With leftover, copy the selected chunk bytes into it; this may allocate. |
-| `take_owned(end)` | Copy the result into a new vector; a nonempty result gets its own allocation.                       |
-| `consume(end)`    | Discard the leftover and the selected chunk bytes without copying.                                  |
-
-`take_view`, `take_owned`, and `consume` use **all of the leftover plus the first
-`end` bytes of the current chunk**. For leftover `ab` and chunk `cdef`,
-`take_view(2)` returns `abcd`. Use `end = 0` to take or discard just the leftover.
-With no leftover, `take_view` borrows directly from the chunk without copying.
-
-`slice` and `get` instead count from the start of the combined data. In the same
-example, `slice(1..4)` borrows `b` and `cd`. `slice` also accepts ranges such as
-`..`, `2..`, and `..=3`. Invalid ranges or indices panic.
-
-Taking, consuming, or accumulating uses up the view. Finish using a borrowed
-result before filling the next view; use `take_owned` when the result needs to
-outlive that next read.
-
-`LeftoverReader` has its own view API and does not implement `Read` or `BufRead`.
-For reading through a delimiter into a reusable vector, the crate also provides
-[`read_until`](https://docs.rs/leftover/latest/leftover/fn.read_until.html).
+`take_view(2)` takes all saved bytes plus the first two bytes of the current
+chunk. `take_owned(2)` copies the same data into a `Vec<u8>`.
