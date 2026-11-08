@@ -10,17 +10,7 @@ adapter for parsing records that span buffer boundaries. It keeps a partial
 record available alongside the next input chunk. Your parser decides where a
 record ends; `LeftoverReader` carries its bytes between reads.
 
-[API documentation](https://docs.rs/leftover) ·
-[Benchmark guide](https://github.com/WangLabCSU/leftover/blob/main/benches/README.md)
-
 ## Usage
-
-Requires Rust 1.95 or newer.
-
-```toml
-[dependencies]
-leftover = "0.0.2"
-```
 
 Here, a newline marks the end of a record. The small buffer forces records to
 span reads; the final record has no newline. Each completed record is copied
@@ -55,10 +45,6 @@ fn main() -> io::Result<()> {
     Ok(())
 }
 ```
-
-For a file, wrap `File::open(path)?` in `BufReader::new(...)` and pass it to
-`LeftoverReader::new(...)` in the same way. This loop searches only the current
-chunk; bytes already saved by `accumulate()` do not need to be scanned again.
 
 ## Working with a view
 
