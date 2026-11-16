@@ -6,16 +6,11 @@ use std::path::PathBuf;
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use bytes::{Buf, BytesMut};
-use bytesreader::BytesReader;
 use leftover::{read_until, LeftoverReader};
 use memchr::memchr;
 
-// Workloads and presentation follow bytesreader's reading benchmark:
-// https://github.com/WangLabCSU/bytesreader/blob/main/benches/reading.rs
 const CAPACITY: usize = 8 * 1024;
-const BYTES_METHODS: std::ops::RangeInclusive<usize> = 9..=15;
-const METHODS: [(&str, &str); 16] = [
+const METHODS: [(&str, &str); 9] = [
     ("LeftoverReader<BufReader<R>>", "view.take_view -> &[u8]"),
     (
         "LeftoverReader<BufReader<R>>",
@@ -28,108 +23,16 @@ const METHODS: [(&str, &str); 16] = [
     ("BufReader<R>", "fill_buf + slice + consume"),
     ("BufReader<R>", "fill_buf + to_vec + consume"),
     ("BufReader<R>", "fill_buf + mem::take + consume"),
-    ("BytesReader<R>", "take_view -> &[u8]"),
-    ("BytesReader<R>", "take_view + to_vec -> Vec<u8>"),
-    ("BytesReader<R>", "take_bytes -> BytesMut"),
-    ("BufReader<R>", "fill_buf + BytesMut::from + consume"),
-    ("BytesMut", "slice + advance -> &[u8]"),
-    ("BytesMut", "to_vec + advance -> Vec<u8>"),
-    ("BytesMut", "split_to -> BytesMut"),
 ];
 
-const GROUPS: [(&str, &[usize]); 4] = [
-    ("Borrowed &[u8]", &[0, 6, 9, 13]),
-    ("New Vec<u8> per record", &[1, 7, 8, 3, 5, 10, 14]),
-    ("Owned BytesMut per record", &[11, 12, 15]),
+const GROUPS: [(&str, &[usize]); 3] = [
+    ("Borrowed &[u8]", &[0, 6]),
+    ("New Vec<u8> per record", &[1, 7, 8, 3, 5]),
     ("Reused Vec<u8>", &[2, 4]),
 ];
 
 fn incomplete() -> io::Error {
     io::Error::new(io::ErrorKind::UnexpectedEof, "record has no final LF")
-}
-
-// The direct bytes control follows bytesreader's stable-Rust benchmark: keep
-// partial records in BytesMut, search each byte once, and initialize the spare
-// tail before Read::read. split_to transfers the completed BytesMut instead of
-// borrowing or copying it.
-// MODE 1 intentionally measures allocating and copying each record.
-#[allow(clippy::unnecessary_to_owned)]
-fn bytes_mut<R: Read, const MODE: usize>(
-    mut input: R,
-    capacity: usize,
-    mut observe: impl FnMut(&[u8]),
-) -> io::Result<()> {
-    let mut buffer = BytesMut::with_capacity(capacity);
-    let mut scanned = 0;
-    loop {
-        if let Some(end) = memchr(b'\n', &buffer[scanned..]).map(|i| scanned + i + 1) {
-            match MODE {
-                0 => {
-                    observe(&buffer[..end]);
-                    buffer.advance(end);
-                }
-                1 => {
-                    observe(&buffer[..end].to_vec());
-                    buffer.advance(end);
-                }
-                2 => observe(&buffer.split_to(end)),
-                _ => unreachable!(),
-            }
-            scanned = 0;
-        } else {
-            scanned = buffer.len();
-            buffer.reserve(capacity / 2);
-            buffer.resize(buffer.capacity(), 0);
-            let count = input.read(&mut buffer[scanned..])?;
-            if count > buffer.len() - scanned {
-                return Err(io::Error::new(
-                    io::ErrorKind::InvalidData,
-                    "reader returned more bytes than requested",
-                ));
-            }
-            buffer.truncate(scanned + count);
-            if count == 0 {
-                return if buffer.is_empty() {
-                    Ok(())
-                } else {
-                    Err(incomplete())
-                };
-            }
-        }
-    }
-}
-
-// Keep a scan offset because BytesReader retains the entire partial record.
-// MODE 1 intentionally measures allocating and copying each record.
-#[allow(clippy::unnecessary_to_owned)]
-fn bytes_reader<R: Read, const MODE: usize>(
-    input: R,
-    capacity: usize,
-    mut observe: impl FnMut(&[u8]),
-) -> io::Result<()> {
-    let mut reader = BytesReader::with_capacity(capacity, input);
-    let mut scanned = 0;
-    loop {
-        let buf = reader.buffer();
-        if let Some(end) = memchr(b'\n', &buf[scanned..]).map(|i| scanned + i + 1) {
-            match MODE {
-                0 => observe(reader.take_view(..end, None)),
-                1 => observe(&reader.take_view(..end, None).to_vec()),
-                2 => observe(&reader.take_bytes(..end, None)),
-                _ => unreachable!(),
-            }
-            scanned = 0;
-        } else {
-            scanned = buf.len();
-            if reader.read_more()? == 0 {
-                return if reader.buffer().is_empty() {
-                    Ok(())
-                } else {
-                    Err(incomplete())
-                };
-            }
-        }
-    }
 }
 
 fn generic<R: Read, const OWNED: bool>(
@@ -204,21 +107,13 @@ fn run<R: Read>(
         6 => standard::<_, 0>(input, capacity, observe),
         7 => standard::<_, 1>(input, capacity, observe),
         8 => standard::<_, 2>(input, capacity, observe),
-        9 => bytes_reader::<_, 0>(input, capacity, observe),
-        10 => bytes_reader::<_, 1>(input, capacity, observe),
-        11 => bytes_reader::<_, 2>(input, capacity, observe),
-        12 => standard::<_, 3>(input, capacity, observe),
-        13 => bytes_mut::<_, 0>(input, capacity, observe),
-        14 => bytes_mut::<_, 1>(input, capacity, observe),
-        15 => bytes_mut::<_, 2>(input, capacity, observe),
         _ => unreachable!(),
     }
 }
 
 // Direct BufReader controls use the same LF search as the wrappers. Only
 // incomplete records need scratch storage. MODE 1 copies the assembled record
-// and reuses scratch; MODE 2 transfers scratch with mem::take instead. MODE 3
-// copies to BytesMut, reusing scratch for spanning records.
+// and reuses scratch; MODE 2 transfers scratch with mem::take instead.
 #[allow(clippy::unnecessary_to_owned)]
 fn standard<R: Read, const MODE: usize>(
     input: R,
@@ -240,8 +135,6 @@ fn standard<R: Read, const MODE: usize>(
             if partial.is_empty() {
                 if MODE == 0 {
                     observe(&buf[..end]);
-                } else if MODE == 3 {
-                    observe(&BytesMut::from(&buf[..end]));
                 } else {
                     observe(&buf[..end].to_vec());
                 }
@@ -251,7 +144,6 @@ fn standard<R: Read, const MODE: usize>(
                     0 => observe(&partial),
                     1 => observe(&partial.to_vec()),
                     2 => observe(&std::mem::take(&mut partial)),
-                    3 => observe(&BytesMut::from(partial.as_slice())),
                     _ => unreachable!(),
                 }
                 partial.clear();
@@ -319,7 +211,6 @@ struct Options {
     all_sizes: bool,
     sizes: Vec<usize>,
     test: bool,
-    bytesreader: bool,
 }
 
 fn options() -> io::Result<Option<Options>> {
@@ -331,7 +222,6 @@ fn options() -> io::Result<Option<Options>> {
         all_sizes: false,
         sizes: Vec::new(),
         test: false,
-        bytesreader: false,
     };
     let mut position = 0;
     let mut args = std::env::args().skip(1);
@@ -341,7 +231,6 @@ fn options() -> io::Result<Option<Options>> {
             "--summary=yes" => options.summary = true,
             "--summary=no" => options.summary = false,
             "--all-sizes" => options.all_sizes = true,
-            "--bytesreader" => options.bytesreader = true,
             "--size" => {
                 let value = args.next().ok_or_else(|| {
                     io::Error::new(
@@ -381,7 +270,7 @@ fn options() -> io::Result<Option<Options>> {
             "--test" => options.test = true,
             "--help" | "-h" => {
                 println!(
-                    "reader [MiB=4] [rounds=9 (16 with --bytesreader)] [passes=4] [--summary=yes|no (default: yes)] [--all-sizes | --size BYTES | --range START:END:STEP ...] [--bytesreader] [--test]"
+                    "reader [MiB=4] [rounds=9] [passes=4] [--summary=yes|no (default: yes)] [--all-sizes | --size BYTES | --range START:END:STEP ...] [--test]"
                 );
                 return Ok(None);
             }
@@ -413,11 +302,7 @@ fn options() -> io::Result<Option<Options>> {
         return Err(io::Error::new(io::ErrorKind::InvalidInput, "--summary=no requires --size BYTES or --range START:END:STEP; use --summary=yes for mixed workloads"));
     }
     if options.rounds == 0 {
-        options.rounds = if options.bytesreader {
-            METHODS.len()
-        } else {
-            METHODS.len() - BYTES_METHODS.count()
-        };
+        options.rounds = METHODS.len();
     }
     Ok(Some(options))
 }
@@ -426,9 +311,7 @@ fn main() -> io::Result<()> {
     let Some(options) = options()? else {
         return Ok(());
     };
-    let methods: Vec<usize> = (0..METHODS.len())
-        .filter(|method| options.bytesreader || !BYTES_METHODS.contains(method))
-        .collect();
+    let methods: Vec<usize> = (0..METHODS.len()).collect();
     let target = options
         .mib
         .checked_mul(1 << 20)
@@ -475,11 +358,7 @@ fn main() -> io::Result<()> {
     };
     let color = io::stdout().is_terminal() && std::env::var_os("NO_COLOR").is_none();
     let width = terminal_width();
-    if options.bytesreader {
-        println!("BufReader buffers have 8 KiB (8192 B); BytesReader and BytesMut start at 8 KiB and can grow.");
-    } else {
-        println!("BufReader buffers have 8 KiB (8192 B).");
-    }
+    println!("BufReader buffers have 8 KiB (8192 B).");
     println!("Payload sizes exclude the final LF byte. File input uses the page cache.");
     println!(
         "Methods: {} | measured rounds: {} | passes/sample: {} | warmup rounds: 2",

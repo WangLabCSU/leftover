@@ -15,10 +15,6 @@ include = ["/src/**", "/benches/**", "/Cargo.toml", "/README.md", "/LICENSE"]
 [dependencies]
 memchr = "2.7"
 
-[dev-dependencies]
-bytes = "1.12"
-bytesreader = "0.0.1"
-
 [[bench]]
 name = "reader"
 harness = false
