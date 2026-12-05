@@ -3,7 +3,7 @@ name = "leftover"
 version = "0.0.2"
 authors = ["Yun Peng <pengyun.me@outlook.com>"]
 edition = "2021"
-rust-version = "1.95"
+rust-version = "1.61"
 description = "A BufRead adapter for data spanning buffer boundaries"
 license = "MIT"
 readme = "README.md"
@@ -13,13 +13,8 @@ categories = ["parsing"]
 include = ["/src/**", "/benches/**", "/Cargo.toml", "/README.md", "/LICENSE"]
 
 [dependencies]
-memchr = "2.7"
+memchr = "2.*"
 
 [[bench]]
 name = "reader"
 harness = false
-
-[profile.release]
-lto = true
-codegen-units = 1
-strip = "debuginfo"

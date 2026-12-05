@@ -48,6 +48,8 @@
 //! data before filling the next view.
 //! [`consume`](LeftoverView::consume) discards data without copying it.
 
+#![deny(unsafe_op_in_unsafe_fn)]
+
 mod read_until;
 mod reader;
 

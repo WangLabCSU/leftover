@@ -9,16 +9,25 @@ env:
 
 jobs:
   build_and_test:
-    name: Rust project - latest
+    name: Rust ${{ matrix.toolchain }}
     runs-on: ubuntu-latest
     strategy:
       matrix:
         toolchain:
+          - '1.61.0'
+          - '1.70.0'
           - stable
           - beta
           - nightly
     steps:
       - uses: actions/checkout@v6
       - run: rustup update ${{ matrix.toolchain }} && rustup default ${{ matrix.toolchain }}
-      - run: cargo build --verbose
-      - run: cargo test --verbose
+      - run: cargo build --locked --verbose
+      - run: cargo test --locked --verbose
+      - if: matrix.toolchain == '1.70.0' || matrix.toolchain == 'stable'
+        run: cargo check --locked --benches
+      - name: Test latest dependencies on MSRV
+        if: matrix.toolchain == '1.61.0'
+        run: |
+          cargo update
+          cargo test --locked --verbose

@@ -1,3 +1,6 @@
+// The benchmark requires Rust 1.70; CI checks it with that toolchain.
+#![allow(clippy::incompatible_msrv)]
+
 use std::fs::{self, File};
 use std::hint::black_box;
 use std::io::{self, BufRead, BufReader, Cursor, IsTerminal, Read, Seek, Write};
@@ -353,7 +356,11 @@ fn main() -> io::Result<()> {
         .as_nanos();
     let path = std::env::temp_dir().join(format!("leftover-bench-{}-{stamp}", std::process::id()));
     let mut input = InputFile {
-        file: File::create_new(&path)?,
+        file: File::options()
+            .read(true)
+            .write(true)
+            .create_new(true)
+            .open(&path)?,
         path,
     };
     let color = io::stdout().is_terminal() && std::env::var_os("NO_COLOR").is_none();

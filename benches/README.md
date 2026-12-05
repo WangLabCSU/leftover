@@ -3,7 +3,8 @@
 Compare ways to read newline-delimited records with `LeftoverReader` and
 `BufReader`, including `leftover::read_until` and `BufRead::read_until`.
 
-Run from the project root and put benchmark options after `--`:
+The benchmark requires Rust 1.70 or newer. Run from the project root and put
+benchmark options after `--`:
 
 ```text
 cargo bench --bench reader -- [MiB] [rounds] [passes] [options]

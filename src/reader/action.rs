@@ -1,10 +1,15 @@
 use std::io::BufRead;
 
-#[derive(Debug, Clone, Default, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub(super) enum LeftoverAction {
-    #[default]
     None,
     Clear,
+}
+
+impl Default for LeftoverAction {
+    fn default() -> Self {
+        Self::None
+    }
 }
 
 impl LeftoverAction {

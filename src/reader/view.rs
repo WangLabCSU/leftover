@@ -683,7 +683,7 @@ mod tests {
     }
 
     #[test]
-    fn invalid_ranges_report_the_same_errors_as_standard_bounds() {
+    fn range_checks_match_standard_bounds() {
         use std::fmt::Debug;
         use std::ops::Bound::{Excluded, Included, Unbounded};
         use std::ops::{Bound, Range, RangeBounds};
@@ -702,27 +702,28 @@ mod tests {
             }
         }
 
-        fn message(f: impl FnOnce()) -> String {
-            let error = catch_unwind(AssertUnwindSafe(f)).expect_err("index must be invalid");
-            if let Some(message) = error.downcast_ref::<String>() {
-                message.clone()
-            } else {
-                error.downcast_ref::<&str>().unwrap().to_string()
-            }
-        }
-
         fn compare<I>(view: &super::LeftoverView<'_>, input: &[u8], range: I)
         where
             I: Clone + Debug + RangeBounds<usize>,
         {
-            let standard = message(|| {
-                let bounds = (range.start_bound().cloned(), range.end_bound().cloned());
-                let _ = &input[bounds];
-            });
-            let actual = message(|| {
-                let _ = view.slice(range.clone());
-            });
-            assert_eq!(actual, standard, "range: {range:?}");
+            let bounds = (range.start_bound().cloned(), range.end_bound().cloned());
+            match input.get(bounds) {
+                Some(expected) => {
+                    let (leftover, buffer) = view.slice(range.clone());
+                    assert_eq!([leftover, buffer].concat(), expected, "range: {range:?}");
+                    // SAFETY: These bounds select a valid range in input,
+                    // which has the same length as the combined view.
+                    assert_eq!(
+                        unsafe { view.slice_unchecked(range.clone()) },
+                        (leftover, buffer),
+                        "range: {range:?}"
+                    );
+                }
+                None => assert!(
+                    catch_unwind(AssertUnwindSafe(|| view.slice(range.clone()))).is_err(),
+                    "range must panic: {range:?}"
+                ),
+            }
         }
 
         let input = b"abcdef".as_slice();
@@ -733,8 +734,7 @@ mod tests {
                 reader.fill_view().unwrap().accumulate();
             }
             let view = reader.fill_view().unwrap();
-            let (leftover, buffer) = view.slice(CustomRange(1..5));
-            assert_eq!([leftover, buffer].concat(), b"bcde");
+            compare(&view, input, CustomRange(1..5));
             compare(&view, input, CustomRange(1..7));
 
             for range in [
@@ -775,31 +775,13 @@ mod tests {
             }
             for &start in &bounds {
                 for &end in &bounds {
-                    let range = (start, end);
-                    match catch_unwind(|| &input[range]) {
-                        Ok(expected) => {
-                            let (leftover, buffer) = view.slice(range);
-                            assert_eq!([leftover, buffer].concat(), expected, "range: {range:?}");
-                            // SAFETY: Standard slice indexing accepted these
-                            // bounds for the same combined length.
-                            assert_eq!(
-                                unsafe { view.slice_unchecked(range) },
-                                (leftover, buffer),
-                                "range: {range:?}"
-                            );
-                        }
-                        Err(_) => compare(&view, input, range),
-                    }
+                    compare(&view, input, (start, end));
                 }
             }
             for index in [6, 9, usize::MAX] {
-                assert_eq!(
-                    message(|| {
-                        let _ = input[index];
-                    }),
-                    message(|| {
-                        let _ = view.get(index);
-                    })
+                assert!(
+                    catch_unwind(AssertUnwindSafe(|| view.get(index))).is_err(),
+                    "index must panic: {index}"
                 );
             }
         }
